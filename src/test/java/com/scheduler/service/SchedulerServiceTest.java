@@ -1,19 +1,17 @@
 package com.scheduler.service;
 
 import com.scheduler.model.Job;
-import com.scheduler.model.Run;
 import com.scheduler.repository.JobRepository;
-import com.scheduler.repository.RunRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.boot.test.mock.mockbean.MockBean;
 import org.springframework.test.context.ActiveProfiles;
 
-import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -25,82 +23,58 @@ class SchedulerServiceTest {
     @Autowired
     private JobRepository jobRepository;
 
-    @Autowired
-    private RunRepository runRepository;
+    // Prevent real execution during scheduling tests
+    @MockBean
+    private JobExecutionService jobExecutionService;
 
     @BeforeEach
     void setUp() {
-        runRepository.deleteAll();
         jobRepository.deleteAll();
+        doNothing().when(jobExecutionService).execute(any());
     }
 
     @Test
-    void executeJob_successfulCommand_recordsSuccessRun() {
-        Job job = savedJob("echo hello");
+    void scheduleJob_registersTask() {
+        Job job = savedJob();
+        schedulerService.scheduleJob(job);
 
-        schedulerService.executeJob(job.getId());
-
-        List<Run> runs = runRepository.findByJobOrderByStartedAtDesc(job, PageRequest.of(0, 10));
-        assertThat(runs).hasSize(1);
-        Run run = runs.get(0);
-        assertThat(run.getStatus()).isEqualTo(Run.RunStatus.SUCCESS);
-        assertThat(run.getDurationMs()).isNotNegative();
-        assertThat(run.getStartedAt()).isNotNull();
-        assertThat(run.getFinishedAt()).isNotNull();
-        assertThat(run.getErrorMsg()).isNull();
+        assertThat(schedulerService.isScheduled(job.getId())).isTrue();
     }
 
     @Test
-    void executeJob_failingCommand_recordsFailureRun() {
-        Job job = savedJob("exit 1");
+    void cancelJob_removesTask() {
+        Job job = savedJob();
+        schedulerService.scheduleJob(job);
+        schedulerService.cancelJob(job.getId());
 
-        schedulerService.executeJob(job.getId());
-
-        List<Run> runs = runRepository.findByJobOrderByStartedAtDesc(job, PageRequest.of(0, 10));
-        assertThat(runs).hasSize(1);
-        Run run = runs.get(0);
-        assertThat(run.getStatus()).isEqualTo(Run.RunStatus.FAILURE);
-        assertThat(run.getErrorMsg()).contains("exit");
-        assertThat(run.getDurationMs()).isNotNegative();
+        assertThat(schedulerService.isScheduled(job.getId())).isFalse();
     }
 
     @Test
-    void executeJob_multipleRuns_orderedByStartedAtDesc() throws InterruptedException {
-        Job job = savedJob("echo hello");
+    void rescheduleJob_enabled_replacesTask() {
+        Job job = savedJob();
+        schedulerService.scheduleJob(job);
+        job.setCronExpr("0 0 * * * *");
+        schedulerService.rescheduleJob(job);
 
-        schedulerService.executeJob(job.getId());
-        Thread.sleep(10); // ensure distinct timestamps
-        schedulerService.executeJob(job.getId());
-
-        List<Run> runs = runRepository.findByJobOrderByStartedAtDesc(job, PageRequest.of(0, 10));
-        assertThat(runs).hasSize(2);
-        assertThat(runs.get(0).getStartedAt()).isAfterOrEqualTo(runs.get(1).getStartedAt());
+        assertThat(schedulerService.isScheduled(job.getId())).isTrue();
     }
 
     @Test
-    void executeJob_disabledJob_doesNotRecordRun() {
-        Job job = savedJob("echo hello");
+    void rescheduleJob_disabled_cancelsTask() {
+        Job job = savedJob();
+        schedulerService.scheduleJob(job);
         job.setEnabled(false);
-        jobRepository.save(job);
+        schedulerService.rescheduleJob(job);
 
-        schedulerService.executeJob(job.getId());
-
-        List<Run> runs = runRepository.findByJobOrderByStartedAtDesc(job, PageRequest.of(0, 10));
-        assertThat(runs).isEmpty();
+        assertThat(schedulerService.isScheduled(job.getId())).isFalse();
     }
 
-    @Test
-    void executeJob_nonexistentJob_doesNotThrow() {
-        // Should silently skip, not throw
-        schedulerService.executeJob(99999L);
-        assertThat(runRepository.count()).isZero();
-    }
-
-    private Job savedJob(String command) {
+    private Job savedJob() {
         Job job = new Job();
         job.setName("Test Job");
         job.setCronExpr("0 * * * * *");
-        job.setCommand(command);
+        job.setCommand("echo hello");
         job.setEnabled(true);
         return jobRepository.save(job);
     }

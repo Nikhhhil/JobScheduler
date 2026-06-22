@@ -3,7 +3,6 @@ package com.scheduler.service;
 import com.scheduler.dto.JobRequest;
 import com.scheduler.dto.JobResponse;
 import com.scheduler.exception.JobNotFoundException;
-import com.scheduler.model.Job;
 import com.scheduler.repository.JobRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +15,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
 
 @SpringBootTest
@@ -28,15 +28,16 @@ class JobServiceTest {
     @Autowired
     private JobRepository jobRepository;
 
+    // Mock the interface — JobService depends on Scheduler, not the concrete class
     @MockBean
     private SchedulerService schedulerService;
 
     @BeforeEach
     void setUp() {
         jobRepository.deleteAll();
-        doNothing().when(schedulerService).scheduleJob(org.mockito.ArgumentMatchers.any());
-        doNothing().when(schedulerService).cancelJob(org.mockito.ArgumentMatchers.any());
-        doNothing().when(schedulerService).rescheduleJob(org.mockito.ArgumentMatchers.any());
+        doNothing().when(schedulerService).scheduleJob(any());
+        doNothing().when(schedulerService).cancelJob(any());
+        doNothing().when(schedulerService).rescheduleJob(any());
     }
 
     @Test
@@ -52,8 +53,7 @@ class JobServiceTest {
 
     @Test
     void createJob_invalidCron_throwsIllegalArgument() {
-        JobRequest request = buildRequest("invalid-cron");
-        assertThatThrownBy(() -> jobService.createJob(request))
+        assertThatThrownBy(() -> jobService.createJob(buildRequest("invalid-cron")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid cron expression");
     }

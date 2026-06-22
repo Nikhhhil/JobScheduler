@@ -15,11 +15,11 @@ import java.util.List;
 public class JobService {
 
     private final JobRepository jobRepository;
-    private final SchedulerService schedulerService;
+    private final Scheduler scheduler;
 
-    public JobService(JobRepository jobRepository, SchedulerService schedulerService) {
+    public JobService(JobRepository jobRepository, Scheduler scheduler) {
         this.jobRepository = jobRepository;
-        this.schedulerService = schedulerService;
+        this.scheduler = scheduler;
     }
 
     public JobResponse createJob(JobRequest request) {
@@ -31,7 +31,7 @@ public class JobService {
         job.setEnabled(request.getEnabled() != null ? request.getEnabled() : true);
         job = jobRepository.save(job);
         if (Boolean.TRUE.equals(job.getEnabled())) {
-            schedulerService.scheduleJob(job);
+            scheduler.scheduleJob(job);
         }
         return toResponse(job);
     }
@@ -54,13 +54,13 @@ public class JobService {
             job.setEnabled(request.getEnabled());
         }
         job = jobRepository.save(job);
-        schedulerService.rescheduleJob(job);
+        scheduler.rescheduleJob(job);
         return toResponse(job);
     }
 
     public void deleteJob(Long id) {
         Job job = findById(id);
-        schedulerService.cancelJob(id);
+        scheduler.cancelJob(id);
         jobRepository.delete(job);
     }
 
